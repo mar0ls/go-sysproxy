@@ -12,16 +12,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        # Go 1.22 hits a dyld "missing LC_UUID" bug on macOS Sequoia+ runners
-        # (golang/go#71920, fixed in 1.23.4). go.mod still declares `go 1.22`
-        # so consumers on 1.22 can still use the library.
-        go: ['1.23', 'stable']
+        # The oldest entry must match the `go` line of go.mod: that is the
+        # version the library promises to build with.
+        go: ['1.26', 'stable']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
         if: runner.os == 'Linux'
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
           cache: false
@@ -33,7 +32,7 @@ jobs:
         run: go test -v -count=1 ./...
       - name: Upload coverage
         if: matrix.os == 'ubuntu-latest' && matrix.go == 'stable'
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@v7
         with:
           files: coverage.out
           fail_ci_if_error: false
@@ -63,8 +62,8 @@ jobs:
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
         if: runner.os == 'Linux'
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           cache: false
@@ -75,7 +74,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: go build -trimpath -o dist/${{ matrix.binary }} ./cmd/sysproxy
       - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.binary }}
           path: dist/${{ matrix.binary }}
@@ -84,15 +83,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           # golangci-lint cannot read export data of a Go newer than the one it was
           # built with, so lint with the previous release rather than 'stable'.
           go-version: 'oldstable'
           cache: false
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v7
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.11.4
           args: --timeout=5m

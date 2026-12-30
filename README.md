@@ -29,7 +29,7 @@ Proxy-switching tools, VPN clients, and network-aware CLIs built in Go often nee
 go get github.com/mar0ls/go-sysproxy
 ```
 
-Requires Go 1.22+. Zero external dependencies.
+Requires Go 1.26+. Zero external dependencies.
 
 ## Quick start
 

@@ -22,8 +22,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: 'stable'
           cache: false
@@ -33,7 +33,7 @@ jobs:
         run: make fuzz FUZZTIME="$FUZZTIME"
       - name: Upload crashers
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-crashers
           path: testdata/fuzz/
