@@ -1,9 +1,12 @@
 package sysproxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -206,19 +209,98 @@ func TestInvalidScope(t *testing.T) {
 
 // ── Logger ────────────────────────────────────────────────────────────────────
 
-type testLogger struct{ msgs []string }
+// captureLog installs a text logger at Debug level for the duration of t and
+// returns the buffer it writes to, one record per line.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	SetLogger(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { SetLogger(nil) })
+	return &buf
+}
 
-func (l *testLogger) Log(msg string) { l.msgs = append(l.msgs, msg) }
+func logLines(buf *bytes.Buffer) []string {
+	return strings.Split(strings.TrimSpace(buf.String()), "\n")
+}
 
 func TestSetLogger(t *testing.T) {
-	l := &testLogger{}
-	SetLogger(l)
+	buf := captureLog(t)
+	t.Cleanup(unsetEnvVars)
+
+	if err := Set("http://proxy.example.com:8080", ScopeShell); err != nil {
+		t.Fatal(err)
+	}
+
+	got := buf.String()
+	for _, want := range []string{"level=INFO", `msg="sysproxy: set proxy"`, "scope=shell", "url=http://proxy.example.com:8080"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("log lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestSetLogger_NilDisablesLogging(t *testing.T) {
+	buf := captureLog(t)
+	SetLogger(nil)
+	t.Cleanup(unsetEnvVars)
+
+	if err := Set("http://proxy.example.com:8080", ScopeShell); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("logged after SetLogger(nil):\n%s", buf.String())
+	}
+}
+
+// The level tells success, a non-critical warning and a failure apart.
+func TestLogger_LevelFollowsTheOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		err   error
+		level string
+	}{
+		{"success", nil, "level=INFO"},
+		{"non-critical", &nonCriticalError{err: errors.New("/etc/environment not writable")}, "level=WARN"},
+		{"failure", errors.New("networksetup failed"), "level=ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureLog(t)
+			t.Cleanup(unsetEnvVars)
+			useMockBackend(t, &mockBackend{setGlobalFn: func(context.Context, *proxy) error { return tc.err }})
+
+			_ = Set("http://proxy.example.com:8080", ScopeGlobal)
+
+			lines := logLines(buf)
+			if len(lines) != 1 {
+				t.Fatalf("want one record, got:\n%s", buf.String())
+			}
+			if !strings.Contains(lines[0], tc.level) {
+				t.Errorf("want %s:\n%s", tc.level, lines[0])
+			}
+			if tc.err != nil && !strings.Contains(lines[0], "err=") {
+				t.Errorf("record lacks the error:\n%s", lines[0])
+			}
+		})
+	}
+}
+
+// A JSON handler gets the scope as its name, not as a number, and the error
+// as its message.
+func TestLogger_JSONRecord(t *testing.T) {
+	var buf bytes.Buffer
+	SetLogger(slog.New(slog.NewJSONHandler(&buf, nil)))
 	t.Cleanup(func() { SetLogger(nil) })
+	t.Cleanup(unsetEnvVars)
+	useMockBackend(t, &mockBackend{unsetGlobalFn: func(context.Context) error { return errors.New("reg failed") }})
 
-	_ = Set("http://proxy.example.com:8080", ScopeShell)
+	_ = Unset(ScopeGlobal)
 
-	if len(l.msgs) == 0 {
-		t.Error("expected at least one log message after Set")
+	var rec map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+		t.Fatalf("not one JSON record: %v\n%s", err, buf.String())
+	}
+	if rec["msg"] != "sysproxy: unset proxy" || rec["scope"] != "global" || rec["err"] != "reg failed" || rec["level"] != "ERROR" {
+		t.Errorf("unexpected record: %v", rec)
 	}
 }
 
@@ -703,9 +785,7 @@ func TestValidationErrorsDoNotLeakPassword(t *testing.T) {
 }
 
 func TestLogger_DoesNotLeakPassword(t *testing.T) {
-	l := &testLogger{}
-	SetLogger(l)
-	t.Cleanup(func() { SetLogger(nil) })
+	buf := captureLog(t)
 	setTestHome(t)
 	t.Cleanup(unsetEnvVars)
 
@@ -713,10 +793,11 @@ func TestLogger_DoesNotLeakPassword(t *testing.T) {
 	_ = Set(url, ScopeShell)
 	_ = WriteAppConfig(AppCurl, url)
 
-	if len(l.msgs) < 2 {
-		t.Fatalf("expected log messages, got %v", l.msgs)
+	msgs := logLines(buf)
+	if len(msgs) < 2 {
+		t.Fatalf("expected log messages, got %v", msgs)
 	}
-	for _, m := range l.msgs {
+	for _, m := range msgs {
 		if strings.Contains(m, "s3cr3t") {
 			t.Errorf("log line leaks the password: %s", m)
 		}
@@ -725,9 +806,7 @@ func TestLogger_DoesNotLeakPassword(t *testing.T) {
 
 // F-18: SetMulti and SetPAC left no trace, unlike Set.
 func TestLogger_CoversSetMultiAndSetPACWithoutPasswords(t *testing.T) {
-	l := &testLogger{}
-	SetLogger(l)
-	t.Cleanup(func() { SetLogger(nil) })
+	buf := captureLog(t)
 	setTestHome(t)
 	t.Cleanup(unsetEnvVars)
 
@@ -737,8 +816,8 @@ func TestLogger_CoversSetMultiAndSetPACWithoutPasswords(t *testing.T) {
 	if err := SetPAC("https://bob:hunter2@pac.example.com/p.pac", ScopeShell); err != nil {
 		t.Fatal(err)
 	}
-	joined := strings.Join(l.msgs, "\n")
-	for _, want := range []string{"set multi scope=shell", "http=http://alice:***@proxy.example.com:8080", "socks=socks5://proxy.example.com:1080", "set pac scope=shell"} {
+	joined := buf.String()
+	for _, want := range []string{`msg="sysproxy: set multi" scope=shell`, "http=http://alice:***@proxy.example.com:8080", "socks=socks5://proxy.example.com:1080", "no_proxy=localhost", `msg="sysproxy: set pac" scope=shell`} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("log lacks %q:\n%s", want, joined)
 		}

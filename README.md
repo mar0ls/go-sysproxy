@@ -29,7 +29,7 @@ Proxy-switching tools, VPN clients, and network-aware CLIs built in Go often nee
 go get github.com/mar0ls/go-sysproxy
 ```
 
-Requires Go 1.22+. Zero external dependencies.
+Requires Go 1.26+. Zero external dependencies.
 
 ## Quick start
 
@@ -251,12 +251,17 @@ sysproxy.ClearAppConfig(sysproxy.AppGit)
 ### Logging / auditing
 
 ```go
-type slogAdapter struct{ l *slog.Logger }
-func (a slogAdapter) Log(msg string) { a.l.Info(msg) }
-
-sysproxy.SetLogger(slogAdapter{slog.Default()})
-// every Set/Unset/WriteAppConfig now emits a structured log line
+sysproxy.SetLogger(slog.Default())
+// or: sysproxy.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 ```
+
+Logging is off by default (`SetLogger(nil)`). Every `Set`, `Unset`, `SetMulti`, `SetPAC`, `WriteAppConfig` and `ClearAppConfig` call emits one record — `Info` on success, `Warn` for a non-critical error (`IsNonCritical`), `Error` otherwise — with `scope`, `url` (password masked), `app` and `err` attributes:
+
+```
+level=INFO msg="sysproxy: set proxy" scope=global url=http://alice:***@proxy.example.com:8080
+```
+
+Steps that failed but were skipped on purpose (an optional registry value, the WinINET notification) are logged at `Warn`.
 
 ## CLI
 

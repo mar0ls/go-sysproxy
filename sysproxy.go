@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -87,17 +86,17 @@ func SetContext(ctx context.Context, proxyURL string, scope ProxyScope) error {
 	switch scope {
 	case ScopeShell:
 		setEnvVars(proxyURL)
-		logf("set proxy scope=shell url=%s", redactURL(proxyURL))
+		logResult(ctx, "sysproxy: set proxy", nil, "scope", scope.String(), "url", redactURL(proxyURL))
 		return nil
 	case ScopeUser:
 		setEnvVars(proxyURL)
 		err = setUser(proxyURL)
-		logf("set proxy scope=user url=%s err=%v", redactURL(proxyURL), err)
+		logResult(ctx, "sysproxy: set proxy", err, "scope", scope.String(), "url", redactURL(proxyURL))
 		return err
 	case ScopeGlobal:
 		setEnvVars(proxyURL)
 		err = activeBackend.SetGlobal(ctx, p)
-		logf("set proxy scope=global url=%s err=%v", redactURL(proxyURL), err)
+		logResult(ctx, "sysproxy: set proxy", err, "scope", scope.String(), "url", redactURL(proxyURL))
 		return err
 	default:
 		return fmt.Errorf("sysproxy: invalid scope %d", scope)
@@ -121,17 +120,17 @@ func UnsetContext(ctx context.Context, scope ProxyScope) error {
 	switch scope {
 	case ScopeShell:
 		unsetEnvVars()
-		logf("unset proxy scope=shell")
+		logResult(ctx, "sysproxy: unset proxy", nil, "scope", scope.String())
 		return nil
 	case ScopeUser:
 		unsetEnvVars()
 		err := unsetUser()
-		logf("unset proxy scope=user err=%v", err)
+		logResult(ctx, "sysproxy: unset proxy", err, "scope", scope.String())
 		return err
 	case ScopeGlobal:
 		unsetEnvVars()
 		err := activeBackend.UnsetGlobal(ctx)
-		logf("unset proxy scope=global err=%v", err)
+		logResult(ctx, "sysproxy: unset proxy", err, "scope", scope.String())
 		return err
 	default:
 		return fmt.Errorf("sysproxy: invalid scope %d", scope)
@@ -194,17 +193,17 @@ func SetMultiContext(ctx context.Context, cfg ProxyConfig, scope ProxyScope) err
 	switch scope {
 	case ScopeShell:
 		setEnvVarsMulti(cfg)
-		logf("set multi scope=shell %s", describeMulti(cfg))
+		logResult(ctx, "sysproxy: set multi", nil, multiLogArgs(scope, cfg)...)
 		return nil
 	case ScopeUser:
 		setEnvVarsMulti(cfg)
 		err := setUserMulti(cfg)
-		logf("set multi scope=user %s err=%v", describeMulti(cfg), err)
+		logResult(ctx, "sysproxy: set multi", err, multiLogArgs(scope, cfg)...)
 		return err
 	case ScopeGlobal:
 		setEnvVarsMulti(cfg)
 		err := activeBackend.SetGlobalMulti(ctx, cfg)
-		logf("set multi scope=global %s err=%v", describeMulti(cfg), err)
+		logResult(ctx, "sysproxy: set multi", err, multiLogArgs(scope, cfg)...)
 		return err
 	default:
 		return fmt.Errorf("sysproxy: invalid scope %d", scope)
@@ -230,17 +229,17 @@ func SetPACContext(ctx context.Context, pacURL string, scope ProxyScope) error {
 	switch scope {
 	case ScopeShell:
 		setEnvVarsPAC(pacURL)
-		logf("set pac scope=shell url=%s", redactURL(pacURL))
+		logResult(ctx, "sysproxy: set pac", nil, "scope", scope.String(), "url", redactURL(pacURL))
 		return nil
 	case ScopeUser:
 		setEnvVarsPAC(pacURL)
 		err := setUserPAC(pacURL)
-		logf("set pac scope=user url=%s err=%v", redactURL(pacURL), err)
+		logResult(ctx, "sysproxy: set pac", err, "scope", scope.String(), "url", redactURL(pacURL))
 		return err
 	case ScopeGlobal:
 		setEnvVarsPAC(pacURL)
 		err := activeBackend.SetGlobalPAC(ctx, pacURL)
-		logf("set pac scope=global url=%s err=%v", redactURL(pacURL), err)
+		logResult(ctx, "sysproxy: set pac", err, "scope", scope.String(), "url", redactURL(pacURL))
 		return err
 	default:
 		return fmt.Errorf("sysproxy: invalid scope %d", scope)
@@ -302,7 +301,7 @@ func withState(ctx context.Context, scope ProxyScope, fn func(context.Context) e
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
 		defer cancel()
 		if rerr := restore(rctx); rerr != nil {
-			logf("WithProxy: restore failed: %v", rerr)
+			logResult(rctx, "sysproxy: restore previous proxy state", unclassified(rerr), "scope", scope.String())
 			// A restore step that did not happen is a failure whatever its
 			// classification; unclassified keeps a non-critical one from making
 			// fn's error (or this one) look like a warning to IsNonCritical.
@@ -350,15 +349,15 @@ func snapshotState(ctx context.Context, scope ProxyScope) (func(context.Context)
 }
 
 // describeMulti renders a ProxyConfig for the log without credentials.
-func describeMulti(cfg ProxyConfig) string {
-	var parts []string
+func multiLogArgs(scope ProxyScope, cfg ProxyConfig) []any {
+	args := []any{"scope", scope.String()}
 	for _, f := range []struct{ name, url string }{{"http", cfg.HTTP}, {"https", cfg.HTTPS}, {"socks", cfg.SOCKS}} {
 		if f.url != "" {
-			parts = append(parts, f.name+"="+redactURL(f.url))
+			args = append(args, f.name, redactURL(f.url))
 		}
 	}
 	if cfg.NoProxy != "" {
-		parts = append(parts, "no_proxy="+cfg.NoProxy)
+		args = append(args, "no_proxy", cfg.NoProxy)
 	}
-	return strings.Join(parts, " ")
+	return args
 }

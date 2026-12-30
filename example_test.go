@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
+	"os"
 	"time"
 
 	sysproxy "github.com/mar0ls/go-sysproxy"
@@ -95,10 +97,23 @@ func ExampleWriteAppConfigContext() {
 }
 
 func ExampleSetLogger() {
-	// Disable logging (restores the default no-op state).
-	sysproxy.SetLogger(nil)
-	fmt.Println("logging disabled")
-	// Output: logging disabled
+	// Any slog handler works; this one drops the time so the output is stable.
+	h := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})
+	sysproxy.SetLogger(slog.New(h))
+	defer sysproxy.SetLogger(nil) // nil turns logging off again (the default)
+
+	_ = sysproxy.Set("http://alice:secret@proxy.example.com:8080", sysproxy.ScopeShell)
+	_ = sysproxy.Unset(sysproxy.ScopeShell)
+	// Output:
+	// level=INFO msg="sysproxy: set proxy" scope=shell url=http://alice:***@proxy.example.com:8080
+	// level=INFO msg="sysproxy: unset proxy" scope=shell
 }
 
 func ExampleGet() {

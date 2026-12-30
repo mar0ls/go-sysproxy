@@ -179,7 +179,7 @@ Status values: **Mitigated** (controls and tests exist, residual risk at most Me
 
 | ID | Threat | Component | Inherent | Controls | Evidence | Residual | Status |
 |----|--------|-----------|----------|----------|----------|----------|--------|
-| R1 | Changing the system proxy is security relevant, but logging is off by default and lines carry no actor or timestamp unless the sink adds them | `logger.go` | Low | C5 | `TestLogger_DoesNotLeakPassword` | Low | Partial |
+| R1 | Changing the system proxy is security relevant, but logging is off by default and records carry no actor (the `slog` handler adds the time) | `logger.go` | Low | C5 | `TestLogger_DoesNotLeakPassword` | Low | Partial |
 | R2 | `SetMulti` and `SetPAC` leave no trail, so a partial application cannot be reconstructed | `sysproxy.go` | Low | C5 | `TestLogger_CoversSetMultiAndSetPACWithoutPasswords` | Low | Mitigated |
 
 #### Information disclosure

@@ -1,39 +1,48 @@
 package sysproxy
 
 import (
-	"fmt"
-	"sync"
+	"context"
+	"log/slog"
+	"sync/atomic"
 )
 
-// Logger receives audit messages emitted by sysproxy operations.
-// It is satisfied by any logger that exposes a single Log(string) method,
-// making it easy to wrap slog, zap, zerolog, or the standard log package:
+var globalLog atomic.Pointer[slog.Logger]
+
+// SetLogger installs l as the logger for all sysproxy operations. Pass nil to
+// disable logging (the default). Safe for concurrent use.
 //
-//	type slogAdapter struct{ l *slog.Logger }
-//	func (a slogAdapter) Log(msg string) { a.l.Info(msg) }
-//	sysproxy.SetLogger(slogAdapter{slog.Default()})
-type Logger interface {
-	Log(msg string)
+// Every Set, Unset, SetMulti, SetPAC, WriteAppConfig and ClearAppConfig call
+// emits one record: at Info when it succeeded, at Warn when it ended with a
+// non-critical error (see IsNonCritical) and at Error otherwise. Steps that
+// failed but were skipped on purpose are logged at Warn. Passwords in proxy
+// URLs are masked (user:***@host).
+//
+//	sysproxy.SetLogger(slog.Default())
+//	sysproxy.SetLogger(slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", "proxy"))
+func SetLogger(l *slog.Logger) {
+	globalLog.Store(l)
 }
 
-var (
-	logMu     sync.RWMutex
-	globalLog Logger
-)
-
-// SetLogger installs l as the global logger for all sysproxy operations.
-// Pass nil to disable logging (the default). Safe for concurrent use.
-func SetLogger(l Logger) {
-	logMu.Lock()
-	globalLog = l
-	logMu.Unlock()
+// logResult records the outcome of a public operation; err may be nil.
+func logResult(ctx context.Context, msg string, err error, args ...any) {
+	l := globalLog.Load()
+	if l == nil {
+		return
+	}
+	level := slog.LevelInfo
+	if err != nil {
+		level = slog.LevelError
+		if IsNonCritical(err) {
+			level = slog.LevelWarn
+		}
+		args = append(args, slog.Any("err", err))
+	}
+	l.Log(normalizeContext(ctx), level, msg, args...)
 }
 
-func logf(format string, args ...any) {
-	logMu.RLock()
-	l := globalLog
-	logMu.RUnlock()
-	if l != nil {
-		l.Log(fmt.Sprintf(format, args...))
+// logWarn records a failure that was deliberately ignored or worked around.
+func logWarn(ctx context.Context, msg string, args ...any) {
+	if l := globalLog.Load(); l != nil {
+		l.Log(normalizeContext(ctx), slog.LevelWarn, msg, args...)
 	}
 }
