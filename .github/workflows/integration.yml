@@ -63,7 +63,13 @@ jobs:
           dbus-run-session -- ./scripts/smoke/linux.sh ./sysproxy
 
   macos:
-    runs-on: macos-latest
+    # networksetup output differs between macOS releases, so run the current
+    # one (macos-latest: macOS 26, arm64) and the previous one (Intel, x64).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
