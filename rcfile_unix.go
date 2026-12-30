@@ -3,6 +3,7 @@
 package sysproxy
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -135,7 +136,7 @@ func applyRCBlock(body []string, merge bool, yield ...string) error {
 	written := 0
 	for _, path := range rcTargets(home) {
 		if err := applyBlockFile(path, body, merge, yield...); err != nil {
-			logf("rcfile_unix: %s: %v", path, err)
+			logWarn(context.Background(), "sysproxy: writing an rc file failed", "path", path, "err", err)
 			errs = append(errs, fmt.Errorf("sysproxy: %w", err))
 			continue
 		}

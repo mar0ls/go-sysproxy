@@ -49,7 +49,7 @@ func (b *regBatch) run(args ...string) {
 
 func (b *regBatch) try(args ...string) {
 	if err := runReg(b.ctx, args...); err != nil {
-		logf("windows: ignored: %v", err)
+		logWarn(b.ctx, "sysproxy: optional registry step failed", "err", err)
 	}
 }
 
@@ -87,9 +87,9 @@ func setGlobal(ctx context.Context, p *proxy) error {
 
 // refreshWinINET asks WinINET to re-read the settings. It is best effort: the
 // registry change is what matters.
-func refreshWinINET(context.Context) {
+func refreshWinINET(ctx context.Context) {
 	if err := notifyWinINET(); err != nil {
-		logf("windows: ignored: %v", err)
+		logWarn(ctx, "sysproxy: notifying WinINET failed", "err", err)
 	}
 }
 
@@ -102,7 +102,7 @@ func unsetGlobal(ctx context.Context) error {
 	b.try("delete", regKey, "/v", "AutoConfigURL", "/f")
 	if host != "" {
 		if err := removeProxyCredential(host); err != nil {
-			logf("windows: ignored: %v", err)
+			logWarn(ctx, "sysproxy: removing proxy credentials failed", "host", host, "err", err)
 		}
 	}
 	return b.finish(nil)
@@ -244,7 +244,7 @@ func applyProfileBlock(body []string, merge bool, yield ...string) error {
 			err = applyBlockFile(psProfile, body, merge, yield...)
 		}
 		if err != nil {
-			logf("windows: %s: %v", psProfile, err)
+			logWarn(context.Background(), "sysproxy: writing a PowerShell profile failed", "path", psProfile, "err", err)
 			errs = append(errs, fmt.Errorf("sysproxy: %w", err))
 			continue
 		}
@@ -398,7 +398,7 @@ func snapshotGlobal(ctx context.Context) (restoreFunc, error) {
 		}
 		if host != "" && host != oldHost {
 			if err := removeProxyCredential(host); err != nil {
-				logf("windows: ignored: %v", err)
+				logWarn(ctx, "sysproxy: removing proxy credentials failed", "host", host, "err", err)
 			}
 		}
 		refreshWinINET(ctx)

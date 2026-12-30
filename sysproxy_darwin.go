@@ -60,7 +60,7 @@ func (b *nsBatch) run(args ...string) {
 
 func (b *nsBatch) try(args ...string) {
 	if err := runNetworkSetup(b.ctx, args...); err != nil {
-		logf("darwin: ignored: %v", err)
+		logWarn(b.ctx, "sysproxy: optional networksetup step failed", "err", err)
 	}
 }
 
@@ -475,7 +475,7 @@ func macOSNetworkServices(ctx context.Context) ([]string, error) {
 func primaryNetworkService(ctx context.Context, services []string) string {
 	out, err := routeDefault(ctx)
 	if err != nil {
-		logf("darwin: default route unavailable, using %q: %v", services[0], err)
+		logWarn(ctx, "sysproxy: default route unavailable, using the first network service", "service", services[0], "err", err)
 		return services[0]
 	}
 	iface := parseDefaultInterface(string(out))
@@ -484,7 +484,7 @@ func primaryNetworkService(ctx context.Context, services []string) string {
 	}
 	order, err := networksetupOutput(ctx, "-listnetworkserviceorder")
 	if err != nil {
-		logf("darwin: service order unavailable, using %q: %v", services[0], err)
+		logWarn(ctx, "sysproxy: network service order unavailable, using the first network service", "service", services[0], "err", err)
 		return services[0]
 	}
 	svc := serviceForDevice(string(order), iface)

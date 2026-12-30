@@ -57,8 +57,9 @@ func WriteAppConfigContext(ctx context.Context, app AppName, proxyURL string) er
 	default:
 		return fmt.Errorf("sysproxy: unsupported app %q", app)
 	}
-	logf("WriteAppConfig app=%s url=%s err=%v", app, redactURL(proxyURL), err)
-	return withWarning(err, sudoHomeWarning())
+	err = withWarning(err, sudoHomeWarning())
+	logResult(ctx, "sysproxy: write app config", err, "app", string(app), "url", redactURL(proxyURL))
+	return err
 }
 
 // ClearAppConfig removes proxy settings from the tool-specific config for app.
@@ -88,8 +89,9 @@ func ClearAppConfigContext(ctx context.Context, app AppName) error {
 	default:
 		return fmt.Errorf("sysproxy: unsupported app %q", app)
 	}
-	logf("ClearAppConfig app=%s err=%v", app, err)
-	return withWarning(err, sudoHomeWarning())
+	err = withWarning(err, sudoHomeWarning())
+	logResult(ctx, "sysproxy: clear app config", err, "app", string(app))
+	return err
 }
 
 // ── curl (~/.curlrc) ──────────────────────────────────────────────────────────
@@ -364,7 +366,7 @@ func readLines(path string) ([]string, error) {
 	}
 	defer func() {
 		if err := f.Close(); err != nil {
-			logf("appconfig: close error: %v", err)
+			logWarn(context.Background(), "sysproxy: closing a config file failed", "path", path, "err", err)
 		}
 	}()
 	var lines []string
